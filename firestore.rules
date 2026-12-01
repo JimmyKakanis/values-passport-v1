@@ -332,5 +332,13 @@ service cloud.firestore {
       allow read, create: if isAuthenticated();
       allow update, delete: if false;
     }
+    match /family_recap_blast_requests/{reqId} {
+      allow read, create: if isAuthenticated();
+      allow update, delete: if false;
+    }
+    match /family_recap_sent/{id} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
   }
 }

@@ -8,6 +8,7 @@ import {
   MessageSquare,
   Reply,
   RotateCcw,
+  Send,
   Sparkles,
   Stamp,
 } from 'lucide-react';
@@ -28,6 +29,8 @@ interface Props {
   summary: StudentRecapSummary;
   includeStampCounts: boolean;
   excludedCount: number;
+  sendingTest?: boolean;
+  onSendTest?: () => void;
   onSaveNote: (sig: Signature, newNote: string) => Promise<boolean>;
   onExcludeComment: (sigId: string) => void;
   onResetExcluded: () => void;
@@ -37,6 +40,8 @@ export const FamilyRecapEmailCard: React.FC<Props> = ({
   summary,
   includeStampCounts,
   excludedCount,
+  sendingTest,
+  onSendTest,
   onSaveNote,
   onExcludeComment,
   onResetExcluded,
@@ -157,6 +162,18 @@ export const FamilyRecapEmailCard: React.FC<Props> = ({
             {copiedKind === 'PLAIN' ? <Check size={14} /> : <FileText size={14} />}
             {copiedKind === 'PLAIN' ? 'Copied Text!' : 'Copy Plain Text'}
           </button>
+          {onSendTest && (
+            <button
+              type="button"
+              onClick={onSendTest}
+              disabled={sendingTest}
+              className="px-3.5 py-2 rounded-lg text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 flex items-center gap-1.5 transition-colors disabled:opacity-50"
+              title="Send this recap to your test email via Microsoft 365"
+            >
+              <Send size={14} />
+              {sendingTest ? 'Sending test...' : 'Send test of this student'}
+            </button>
+          )}
           {parentEmail && (
             <a
               href={mailtoHref}

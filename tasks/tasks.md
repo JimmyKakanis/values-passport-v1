@@ -4,6 +4,7 @@
 
 
 ## Recently completed
+- [x] **Family Year-in-Review in-app send** — test-to-me and send-all on Family Emails via `onFamilyRecapBlastRequested` / Microsoft Graph, with `family_recap_sent` audit in Sent Emails
 - [x] **Vercel Web Analytics** — `@vercel/analytics` on login + authenticated routes; hash-router pageviews; student ids redacted as `/student/:id`
 - [x] **Required sub-value on teacher stamp awards** — Award Stamps cannot be submitted without a sub-value; `addSignature` rejects empty tags (fixes silent Firestore `undefined` write failures); Edit stamp modal also requires a sub-value
 - [x] **Styled Unseen Stamps Re-Engagement Email & Admin Blast** — app-styled HTML template with teaser teacher comments (`utils/unseenStampsEmailTemplate.ts`, `functions/src/unseenStampsEmail.ts`), `onUnseenEmailBlastRequested` Cloud Function, `UnseenStampsCampaignCard.tsx` preview & send UI, and school-wide blast sent to 15 eligible students

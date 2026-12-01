@@ -14,6 +14,7 @@ import { acquireGraphAccessToken, sendMailWithGraph } from "./graphMail";
 import { escapeHtml } from "./mail";
 import { runWeeklyDigests } from "./digestWeekly";
 import { runUnseenStampsEmails } from "./unseenStampsEmail";
+import { parseFamilyRecapRequest, runFamilyRecapEmails } from "./familyRecapSend";
 import { validateTypingScore } from "./typingScoreValidation";
 
 admin.initializeApp();
@@ -230,6 +231,55 @@ export const onUnseenEmailBlastRequested = onDocumentCreated(
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error("onUnseenEmailBlastRequested error:", msg);
+      await snap.ref.set(
+        {
+          status: "FAILED",
+          error: msg,
+          completedAt: Date.now(),
+        },
+        { merge: true }
+      );
+    }
+  }
+);
+
+/** Admin-triggered Family Year-in-Review send (test one student, or school-wide). */
+export const onFamilyRecapBlastRequested = onDocumentCreated(
+  {
+    document: "family_recap_blast_requests/{reqId}",
+    secrets: [graphClientSecret],
+    timeoutSeconds: 540,
+  },
+  async (event) => {
+    const snap = event.data;
+    if (!snap) return;
+    const data = snap.data() as Record<string, unknown> & { status?: string };
+    if (data.status && data.status !== "PENDING") return;
+
+    await snap.ref.set(
+      {
+        status: "PROCESSING",
+        startedAt: Date.now(),
+      },
+      { merge: true }
+    );
+
+    try {
+      const g = graphConfigFromEnv();
+      const options = parseFamilyRecapRequest(data);
+      const result = await runFamilyRecapEmails({ graph: g }, options);
+
+      await snap.ref.set(
+        {
+          status: "COMPLETED",
+          result,
+          completedAt: Date.now(),
+        },
+        { merge: true }
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error("onFamilyRecapBlastRequested error:", msg);
       await snap.ref.set(
         {
           status: "FAILED",

@@ -100,6 +100,7 @@
 ## In Progress
 
 ## Recently completed
+- [x] **Family Year-in-Review in-app send** (2026-12) — **Admin Console → Family Emails** can send a test recap to the admin and a school-wide Graph blast (`onFamilyRecapBlastRequested`, `family_recap_sent` audit, skip no parent email / 0 stamps / already sent)
 - [x] **Vercel Web Analytics** (2026-11) — `@vercel/analytics` on login and inside `HashRouter`; in-app pageviews use React Router paths; `/student/:id` redacted
 - [x] **Required sub-value on stamp awards** (2026-11) — Teacher Console **Award Stamps** requires a sub-value chip before save; Award button stays disabled until one is chosen; [`addSignature`](../services/dataService.ts) refuses empty tags so Firestore no longer silently drops stamps; **Edit stamp** also requires a sub-value
 - [x] **Styled Unseen Stamps Re-Engagement Email & Admin Blast Control** (2026-11) — upgraded `functions/src/unseenStampsEmail.ts` and `utils/unseenStampsEmailTemplate.ts` to an app-styled HTML email with value pills, up to 2 teaser teacher comments, a "+ more waiting inside" banner, and a prominent login CTA button; added `onUnseenEmailBlastRequested` Cloud Function (`functions/src/index.ts`, Node 22) and `UnseenStampsCampaignCard.tsx` in **Admin Console → Sent Emails**; deployed and sent to 15 newly eligible students

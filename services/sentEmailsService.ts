@@ -12,10 +12,13 @@ import {
   buildUnseenStampsEmailContent,
   UNSEEN_STAMPS_EMAIL_THRESHOLD,
 } from '../utils/unseenStampsEmailTemplate';
+import { FAMILY_RECAP_YEAR } from '../utils/familyRecapEmail';
 import type {
   CustomReward,
   EligibleUnseenRecipient,
   EmailNotificationPreferences,
+  FamilyRecapBlastRequest,
+  FamilyRecapBlastRunSummary,
   QueuedAchievementEmailEntry,
   SentEmailKind,
   SentEmailLogEntry,
@@ -134,14 +137,21 @@ export async function fetchSentEmailsAdminOverview(): Promise<SentEmailsAdminOve
     }
   };
 
-  const [achievementSentSnap, unseenSentSnap, digestSentSnap, queueSnap, prefsSnap] =
-    await Promise.all([
-      safeGetCollection('achievement_email_sent'),
-      safeGetCollection('unseen_stamps_email_sent'),
-      safeGetCollection('digest_sent'),
-      safeGetCollection('achievement_email_queue'),
-      safeGetCollection('email_preferences'),
-    ]);
+  const [
+    achievementSentSnap,
+    unseenSentSnap,
+    digestSentSnap,
+    queueSnap,
+    prefsSnap,
+    familyRecapSentSnap,
+  ] = await Promise.all([
+    safeGetCollection('achievement_email_sent'),
+    safeGetCollection('unseen_stamps_email_sent'),
+    safeGetCollection('digest_sent'),
+    safeGetCollection('achievement_email_queue'),
+    safeGetCollection('email_preferences'),
+    safeGetCollection('family_recap_sent'),
+  ]);
 
   const unseenSentDocIds = new Set<string>();
   const sentEmails: SentEmailLogEntry[] = [];
@@ -386,6 +396,51 @@ export async function fetchSentEmailsAdminOverview(): Promise<SentEmailsAdminOve
     });
   });
 
+  familyRecapSentSnap?.docs.forEach((docSnap) => {
+    const data = docSnap.data() as Record<string, unknown>;
+    const studentId = typeof data.studentId === 'string' ? data.studentId : '';
+    const student = studentById.get(studentId);
+    const studentName =
+      (typeof data.studentName === 'string' && data.studentName.trim()) ||
+      student?.name ||
+      'Student';
+    const isTest = data.isTest === true || data.kind === 'family_recap_test';
+    const recipientEmail =
+      (typeof data.toEmail === 'string' && data.toEmail.trim()) ||
+      (typeof data.parentEmail === 'string' && data.parentEmail.trim()) ||
+      student?.parentEmail ||
+      'Parent email';
+    const recipientName =
+      (typeof data.parentSalutation === 'string' && data.parentSalutation.trim()) ||
+      student?.parentName ||
+      `Family of ${studentName}`;
+    const subject =
+      (typeof data.subject === 'string' && data.subject.trim()) ||
+      `${studentName}’s 2026 Values Passport Year-in-Review`;
+    const htmlPreview =
+      (typeof data.htmlBody === 'string' && data.htmlBody.trim()) ||
+      `<p>Dear ${escapeHtml(recipientName)},</p><p>2026 Family Year-in-Review for ${escapeHtml(studentName)}.</p>`;
+
+    sentEmails.push({
+      id: `family_recap_${docSnap.id}`,
+      kind: 'FAMILY_RECAP',
+      sentAt: toUnixMs(data.sentAt),
+      recipientEmail,
+      recipientName,
+      recipientRoleLabel: student?.grade ? `Parent (${student.grade})` : 'Parent',
+      studentId: studentId || undefined,
+      studentName,
+      studentGrade: student?.grade || (typeof data.studentGrade === 'string' ? data.studentGrade : undefined),
+      subject,
+      summary: isTest
+        ? `TEST Family Year-in-Review for ${studentName}`
+        : `2026 Family Year-in-Review for ${studentName}`,
+      htmlPreview,
+      isSchoolBlast: !isTest,
+      periodId: FAMILY_RECAP_YEAR,
+    });
+  });
+
   sentEmails.sort((a, b) => b.sentAt - a.sentAt);
 
   // Compute eligible 5+ unseen stamps students
@@ -528,6 +583,92 @@ export async function triggerUnseenStampsEmailBlast(options?: {
             resolve({
               ok: false,
               error: data.error || 'Blast Cloud Function reported an error.',
+            });
+          }
+        },
+        (err) => {
+          clearTimeout(timeout);
+          unsub();
+          resolve({ ok: false, error: err.message });
+        }
+      );
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: msg };
+  }
+}
+
+export function familyRecapSentDocId(studentId: string): string {
+  return `${studentId}_${FAMILY_RECAP_YEAR}`.replace(/[/.#$\[\]]/g, '_');
+}
+
+export async function fetchFamilyRecapSentStudentIds(): Promise<Set<string>> {
+  const ids = new Set<string>();
+  try {
+    const snap = await getDocs(collection(db, 'family_recap_sent'));
+    snap.docs.forEach((docSnap) => {
+      const data = docSnap.data() as { isTest?: boolean; kind?: string; studentId?: string };
+      if (data.isTest === true || data.kind === 'family_recap_test') return;
+      if (typeof data.studentId === 'string' && data.studentId) {
+        ids.add(data.studentId);
+      }
+    });
+  } catch (err) {
+    console.warn('Could not read family_recap_sent:', err);
+  }
+  return ids;
+}
+
+export async function triggerFamilyRecapBlast(
+  request: FamilyRecapBlastRequest
+): Promise<{ ok: true; result: FamilyRecapBlastRunSummary } | { ok: false; error: string }> {
+  try {
+    const reqRef = await addDoc(collection(db, 'family_recap_blast_requests'), {
+      status: 'PENDING',
+      mode: request.mode,
+      studentId: request.studentId || '',
+      overrideToEmail: request.overrideToEmail || '',
+      templateMode: request.templateMode,
+      includeStampCounts: request.includeStampCounts,
+      prioritizeIndividualNotes: request.prioritizeIndividualNotes,
+      replyToEmail: request.replyToEmail,
+      excludedCommentIdsByStudent: request.excludedCommentIdsByStudent,
+      requestedByEmail: request.requestedByEmail || '',
+      requestedAt: Date.now(),
+    });
+
+    return await new Promise((resolve) => {
+      const timeout = setTimeout(() => {
+        unsub();
+        resolve({
+          ok: false,
+          error:
+            'Timed out waiting for Cloud Function response. Check Sent Emails in a moment — the send may still finish.',
+        });
+      }, 300_000);
+
+      const unsub = onSnapshot(
+        reqRef,
+        (snap) => {
+          const data = snap.data() as
+            | {
+                status?: string;
+                result?: FamilyRecapBlastRunSummary;
+                error?: string;
+              }
+            | undefined;
+          if (!data) return;
+          if (data.status === 'COMPLETED' && data.result) {
+            clearTimeout(timeout);
+            unsub();
+            resolve({ ok: true, result: data.result });
+          } else if (data.status === 'FAILED') {
+            clearTimeout(timeout);
+            unsub();
+            resolve({
+              ok: false,
+              error: data.error || 'Family recap Cloud Function reported an error.',
             });
           }
         },

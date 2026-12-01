@@ -375,7 +375,8 @@ export type SentEmailKind =
   | 'ACHIEVEMENT'
   | 'STUDENT_DIGEST'
   | 'TEACHER_DIGEST'
-  | 'PARENT_DIGEST';
+  | 'PARENT_DIGEST'
+  | 'FAMILY_RECAP';
 
 export interface SentEmailLogEntry {
   id: string;
@@ -427,6 +428,31 @@ export interface UnseenBlastRunSummary {
   skippedNotOptedIn: number;
   skippedArchived: number;
   failed: number;
+}
+
+export interface FamilyRecapBlastRunSummary {
+  sent: number;
+  skippedNoParentEmail: number;
+  skippedNoStamps: number;
+  skippedArchived: number;
+  skippedAlreadySent: number;
+  skippedNotFound: number;
+  failed: number;
+  failedStudentIds: string[];
+}
+
+export type FamilyRecapBlastMode = 'test' | 'all';
+
+export interface FamilyRecapBlastRequest {
+  mode: FamilyRecapBlastMode;
+  studentId?: string;
+  overrideToEmail?: string;
+  templateMode: 'AUTO' | 'HIGH' | 'MODERATE' | 'LIGHT' | 'UNIVERSAL';
+  includeStampCounts: boolean;
+  prioritizeIndividualNotes: boolean;
+  replyToEmail: string;
+  excludedCommentIdsByStudent: Record<string, string[]>;
+  requestedByEmail?: string;
 }
 
 export interface SentEmailsAdminOverview {

@@ -10,6 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import { SCHOOL_GRADES } from '../../constants';
+import { auth } from '../../firebaseConfig';
 import { defaultAvatarUrlForName, resolveStudentAvatarUrl } from '../../services/avatarUrl';
 import {
   getAllSignatures,
@@ -17,7 +18,11 @@ import {
   reloadStudentsCacheFromFirestore,
   updateSignatureAsStaff,
 } from '../../services/dataService';
-import { Signature, Student } from '../../types';
+import {
+  fetchFamilyRecapSentStudentIds,
+  triggerFamilyRecapBlast,
+} from '../../services/sentEmailsService';
+import { FamilyRecapBlastRunSummary, Signature, Student } from '../../types';
 import {
   buildBulkSignatureIdSet,
   buildStudentRecapSummary,
@@ -27,6 +32,7 @@ import {
   RecapTier,
 } from '../../utils/familyRecapEmail';
 import { FamilyRecapEmailCard } from './FamilyRecapEmailCard';
+import { FamilyRecapSendBar } from './FamilyRecapSendBar';
 
 export const AdminFamilyRecapEmails: React.FC = () => {
   const [loading, setLoading] = useState(true);
@@ -48,6 +54,13 @@ export const AdminFamilyRecapEmails: React.FC = () => {
   // Selected student id
   const [selectedStudentId, setSelectedStudentId] = useState<string>('');
 
+  const [testEmail, setTestEmail] = useState(() => auth.currentUser?.email || '');
+  const [alreadySentIds, setAlreadySentIds] = useState<Set<string>>(new Set());
+  const [sending, setSending] = useState(false);
+  const [sendingMode, setSendingMode] = useState<'test' | 'all' | null>(null);
+  const [sendError, setSendError] = useState('');
+  const [sendSummary, setSendSummary] = useState<FamilyRecapBlastRunSummary | null>(null);
+
   useEffect(() => {
     let mounted = true;
     const load = async () => {
@@ -57,9 +70,11 @@ export const AdminFamilyRecapEmails: React.FC = () => {
         Promise.resolve(getSchoolStudents()),
         getAllSignatures(),
       ]);
+      const sentIds = await fetchFamilyRecapSentStudentIds();
       if (!mounted) return;
       setStudents(roster);
       setSignatures(allSigs);
+      setAlreadySentIds(sentIds);
       setLoading(false);
     };
     load();
@@ -215,6 +230,90 @@ export const AdminFamilyRecapEmails: React.FC = () => {
     });
   };
 
+  const sendCounts = useMemo(() => {
+    let ready = 0;
+    let missingParent = 0;
+    let zeroStamps = 0;
+    let alreadySent = 0;
+    for (const row of studentRows) {
+      if (alreadySentIds.has(row.student.id)) {
+        alreadySent++;
+        continue;
+      }
+      if (row.totalStamps < 1) {
+        zeroStamps++;
+        continue;
+      }
+      if (!row.student.parentEmail?.trim()) {
+        missingParent++;
+        continue;
+      }
+      ready++;
+    }
+    return { ready, missingParent, zeroStamps, alreadySent };
+  }, [studentRows, alreadySentIds]);
+
+  const buildExcludedPayload = (studentId?: string): Record<string, string[]> => {
+    if (studentId) {
+      const ids = excludedByStudent[studentId];
+      return ids && ids.length > 0 ? { [studentId]: ids } : {};
+    }
+    return Object.fromEntries(
+      Object.entries(excludedByStudent).filter(([, ids]) => ids.length > 0)
+    );
+  };
+
+  const runBlast = async (mode: 'test' | 'all') => {
+    if (mode === 'test' && (!activeRow || !testEmail.trim())) return;
+    if (mode === 'all' && sendCounts.ready === 0) return;
+
+    if (mode === 'all') {
+      const confirmed = window.confirm(
+        `Send 2026 Family Year-in-Review emails to ${sendCounts.ready} families now?\n\n` +
+          `Skipped: ${sendCounts.missingParent} no parent email, ${sendCounts.zeroStamps} with 0 stamps, ${sendCounts.alreadySent} already sent.\n\n` +
+          `From: noreply-VP@sathyasai.nsw.edu.au\nReply-To: ${replyToEmail}`
+      );
+      if (!confirmed) return;
+    } else {
+      const to = testEmail.trim();
+      const confirmed = window.confirm(
+        `Send a TEST copy of ${activeRow?.student.name}'s recap to ${to}?\n\n` +
+          `This does not email the parent and does not mark the family as sent.`
+      );
+      if (!confirmed) return;
+    }
+
+    setSending(true);
+    setSendingMode(mode);
+    setSendError('');
+    setSendSummary(null);
+
+    const res = await triggerFamilyRecapBlast({
+      mode,
+      studentId: mode === 'test' ? activeRow?.student.id : undefined,
+      overrideToEmail: mode === 'test' ? testEmail.trim() : undefined,
+      templateMode,
+      includeStampCounts,
+      prioritizeIndividualNotes,
+      replyToEmail,
+      excludedCommentIdsByStudent: buildExcludedPayload(
+        mode === 'test' ? activeRow?.student.id : undefined
+      ),
+      requestedByEmail: auth.currentUser?.email || testEmail.trim(),
+    });
+
+    setSending(false);
+    setSendingMode(null);
+
+    if (res.ok) {
+      setSendSummary(res.result);
+      const sentIds = await fetchFamilyRecapSentStudentIds();
+      setAlreadySentIds(sentIds);
+    } else {
+      setSendError(res.error);
+    }
+  };
+
   const selectShowcaseStudent = (row?: (typeof studentRows)[number]) => {
     if (!row) return;
     setSelectedGrade('ALL');
@@ -345,6 +444,22 @@ export const AdminFamilyRecapEmails: React.FC = () => {
         </div>
       </div>
 
+      <FamilyRecapSendBar
+        readyCount={sendCounts.ready}
+        missingParentCount={sendCounts.missingParent}
+        zeroStampCount={sendCounts.zeroStamps}
+        alreadySentCount={sendCounts.alreadySent}
+        selectedStudentName={activeRow?.student.name || ''}
+        testEmail={testEmail}
+        onTestEmailChange={setTestEmail}
+        sending={sending}
+        sendingMode={sendingMode}
+        sendError={sendError}
+        sendSummary={sendSummary}
+        onSendTest={() => void runBlast('test')}
+        onSendAll={() => void runBlast('all')}
+      />
+
       {/* Main Split Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-4 bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
@@ -463,6 +578,8 @@ export const AdminFamilyRecapEmails: React.FC = () => {
               summary={activeSummary}
               includeStampCounts={includeStampCounts}
               excludedCount={activeExcludedIds.size}
+              sendingTest={sending && sendingMode === 'test'}
+              onSendTest={() => void runBlast('test')}
               onSaveNote={handleSaveCommentNote}
               onExcludeComment={handleExcludeComment}
               onResetExcluded={handleResetExcludedForStudent}

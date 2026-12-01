@@ -8,6 +8,7 @@ export type CommentNominationKind = 'TEACHER' | 'SELF' | 'PEER';
 
 export const DEFAULT_SENDER_EMAIL = 'noreply-VP@sathyasai.nsw.edu.au';
 export const DEFAULT_SECONDARY_REPLY_TO_EMAIL = 'schooloffice_d@sathyasai.nsw.edu.au';
+export const FAMILY_RECAP_YEAR = '2026';
 
 export const MAX_RECAP_COMMENTS = 10;
 export const MAX_SELF_NOMINATED_COMMENTS = 1;

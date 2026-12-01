@@ -59,6 +59,11 @@ const KIND_META: Record<
     badgeClass: 'bg-teal-100 text-teal-900 border-teal-200',
     icon: <Mail size={13} className="shrink-0" />,
   },
+  FAMILY_RECAP: {
+    label: 'Family Year-in-Review',
+    badgeClass: 'bg-emerald-100 text-emerald-950 border-emerald-300',
+    icon: <Sparkles size={13} className="shrink-0" />,
+  },
 };
 
 export const AdminSentEmailsTab: React.FC = () => {
@@ -86,6 +91,7 @@ export const AdminSentEmailsTab: React.FC = () => {
       total: list.length,
       unseen: list.filter((e) => e.kind === 'UNSEEN_STAMPS').length,
       achievement: list.filter((e) => e.kind === 'ACHIEVEMENT').length,
+      familyRecap: list.filter((e) => e.kind === 'FAMILY_RECAP').length,
       digests: list.filter(
         (e) =>
           e.kind === 'STUDENT_DIGEST' ||
@@ -102,7 +108,13 @@ export const AdminSentEmailsTab: React.FC = () => {
       if (kindFilter !== 'ALL' && entry.kind !== kindFilter) return false;
       if (roleFilter !== 'ALL') {
         if (roleFilter === 'TEACHER' && entry.kind !== 'TEACHER_DIGEST') return false;
-        if (roleFilter === 'PARENT' && entry.kind !== 'PARENT_DIGEST') return false;
+        if (
+          roleFilter === 'PARENT' &&
+          entry.kind !== 'PARENT_DIGEST' &&
+          entry.kind !== 'FAMILY_RECAP'
+        ) {
+          return false;
+        }
         if (
           roleFilter !== 'TEACHER' &&
           roleFilter !== 'PARENT' &&
@@ -290,6 +302,9 @@ export const AdminSentEmailsTab: React.FC = () => {
             <option value="STUDENT_DIGEST">Student Weekly Digest</option>
             <option value="TEACHER_DIGEST">Teacher Weekly Digest</option>
             <option value="PARENT_DIGEST">Parent Weekly Digest</option>
+            <option value="FAMILY_RECAP">
+              Family Year-in-Review ({countsByKind.familyRecap})
+            </option>
           </select>
 
           <select
