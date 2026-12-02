@@ -48,8 +48,9 @@ export const FamilyRecapSendBar: React.FC<Props> = ({
           <p className="text-xs text-gray-600 leading-relaxed">
             Send a test of the currently previewed student to yourself first. School-wide send
             emails each eligible family from <strong>noreply-VP@sathyasai.nsw.edu.au</strong> with
-            Secondary School Reply-To. Hidden comments on this page are included. Students with no
-            parent email, no stamps, or already sent for 2026 are skipped.
+            Secondary School Reply-To. Hidden, randomised, and drag-reordered comments are saved
+            as drafts and used on send. Students with no parent email, no stamps, or already sent
+            for 2026 are skipped.
           </p>
         </div>
 

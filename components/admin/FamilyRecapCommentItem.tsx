@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
+import { Reorder, useDragControls } from 'framer-motion';
 import {
   Calendar,
   Check,
   Edit2,
   EyeOff,
+  GripVertical,
   Loader2,
   Tag,
   User,
@@ -21,12 +23,14 @@ interface Props {
   sig: Signature;
   onSaveNote: (sig: Signature, newNote: string) => Promise<boolean>;
   onExcludeFromEmail: (sigId: string) => void;
+  onDragHandlePointerDown?: (event: React.PointerEvent) => void;
 }
 
 export const FamilyRecapCommentItem: React.FC<Props> = ({
   sig,
   onSaveNote,
   onExcludeFromEmail,
+  onDragHandlePointerDown,
 }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [draftNote, setDraftNote] = useState(sig.note || '');
@@ -68,7 +72,19 @@ export const FamilyRecapCommentItem: React.FC<Props> = ({
   };
 
   return (
-    <li className="group rounded-xl border border-gray-100 bg-gray-50/80 p-4 hover:bg-white hover:border-emerald-200 transition-all">
+    <div className="group rounded-xl border border-gray-100 bg-gray-50/80 p-4 hover:bg-white hover:border-emerald-200 transition-all flex items-start gap-2">
+      {onDragHandlePointerDown && (
+        <button
+          type="button"
+          aria-label="Drag to reorder this comment"
+          title="Drag to reorder"
+          onPointerDown={onDragHandlePointerDown}
+          className="mt-0.5 p-1 rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 cursor-grab active:cursor-grabbing shrink-0 touch-none"
+        >
+          <GripVertical size={16} />
+        </button>
+      )}
+      <div className="min-w-0 flex-1">
       <div className="flex flex-wrap items-start justify-between gap-2 mb-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-bold text-gray-900">{sig.subject}</span>
@@ -113,9 +129,13 @@ export const FamilyRecapCommentItem: React.FC<Props> = ({
               </button>
               <button
                 type="button"
-                onClick={() => onExcludeFromEmail(sig.id)}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onExcludeFromEmail(sig.id);
+                }}
                 className="p-1 rounded-md text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
-                title="Hide this comment from the email (swaps in next newest comment)"
+                title="Hide this comment from the email (swaps in next eligible comment)"
               >
                 <EyeOff size={14} />
               </button>
@@ -190,6 +210,28 @@ export const FamilyRecapCommentItem: React.FC<Props> = ({
           </p>
         </div>
       )}
-    </li>
+      </div>
+    </div>
+  );
+};
+
+export const SortableFamilyRecapCommentItem: React.FC<
+  Props & { onDragEnd: () => void; onDragStart?: () => void }
+> = ({ onDragEnd, onDragStart, ...props }) => {
+  const controls = useDragControls();
+  return (
+    <Reorder.Item
+      value={props.sig.id}
+      dragListener={false}
+      dragControls={controls}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      className="list-none"
+    >
+      <FamilyRecapCommentItem
+        {...props}
+        onDragHandlePointerDown={(event) => controls.start(event)}
+      />
+    </Reorder.Item>
   );
 };

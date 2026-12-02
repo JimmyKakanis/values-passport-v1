@@ -964,7 +964,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
   {
     id: 'master-truth',
     title: 'Truth Master',
-    description: 'Earn a Truth stamp in every subject/setting.',
+    description: 'Collect 20 Truth stamps across at least 6 subjects/settings.',
     reward: 'Reward: Truth Badge',
     icon: 'ShieldCheck',
     type: 'CUSTOM',
@@ -973,7 +973,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
   {
     id: 'master-love',
     title: 'Love Master',
-    description: 'Earn a Love stamp in every subject/setting.',
+    description: 'Collect 20 Love stamps across at least 6 subjects/settings.',
     reward: 'Reward: Love Badge',
     icon: 'Heart',
     type: 'CUSTOM',
@@ -982,7 +982,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
   {
     id: 'master-peace',
     title: 'Peace Master',
-    description: 'Earn a Peace stamp in every subject/setting.',
+    description: 'Collect 20 Peace stamps across at least 6 subjects/settings.',
     reward: 'Reward: Peace Badge',
     icon: 'Sun',
     type: 'CUSTOM',
@@ -991,7 +991,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
   {
     id: 'master-right-conduct',
     title: 'Right Conduct Master',
-    description: 'Earn a Right Conduct stamp in every subject/setting.',
+    description: 'Collect 20 Right Conduct stamps across at least 6 subjects/settings.',
     reward: 'Reward: Right Conduct Badge',
     icon: 'Scale',
     type: 'CUSTOM',
@@ -1000,7 +1000,7 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
   {
     id: 'master-non-violence',
     title: 'Non-Violence Master',
-    description: 'Earn a Non-Violence stamp in every subject/setting.',
+    description: 'Collect 20 Non-Violence stamps across at least 6 subjects/settings.',
     reward: 'Reward: Non-Violence Badge',
     icon: 'Hand',
     type: 'CUSTOM',

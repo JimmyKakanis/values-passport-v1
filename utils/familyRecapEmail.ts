@@ -13,13 +13,16 @@ export const FAMILY_RECAP_YEAR = '2026';
 export const MAX_RECAP_COMMENTS = 10;
 export const MAX_SELF_NOMINATED_COMMENTS = 1;
 export const MAX_PEER_NOMINATED_COMMENTS = 2;
+export const MAX_COMMENTS_PER_TEACHER = 3;
 
 export interface RecapEmailOptions {
   templateMode: RecapTemplateMode;
   includeStampCounts: boolean;
   prioritizeIndividualNotes: boolean;
   excludedCommentIds?: Set<string>;
+  orderedCommentIds?: string[];
   replyToEmail?: string;
+  maxComments?: number;
 }
 
 export interface StudentRecapSummary {
@@ -77,7 +80,7 @@ export function getRecapTierLabel(tier: RecapTier): string {
 /**
  * Detects whether a stamp note came from a Self-Advocacy request, a Peer Nomination, or directly from a Teacher.
  */
-export function getCommentNominationKind(sig: Signature): CommentNominationKind {
+export function getCommentNominationKind(sig: { note?: string }): CommentNominationKind {
   const note = (sig.note || '').trim();
   if (/^self-advocacy\s*:/i.test(note)) return 'SELF';
   if (/^nominated by\s+/i.test(note)) return 'PEER';
@@ -90,12 +93,130 @@ function getStudentFirstName(fullName: string): string {
   return spaceIdx === -1 ? trimmed : trimmed.slice(0, spaceIdx);
 }
 
+function isYear10Grade(grade: string): boolean {
+  return /year\s*10\b/i.test(grade);
+}
+
 function nextYearGradeLabel(grade: string): string | null {
   const match = grade.match(/Year\s+(\d+)/i);
   if (!match) return null;
   const num = parseInt(match[1], 10);
-  if (num >= 7 && num < 12) return `Year ${num + 1}`;
+  // Year 10 keeps a growth-this-year closing instead of "steps into Year 11".
+  if (num >= 7 && num <= 9) return `Year ${num + 1}`;
   return null;
+}
+
+function teacherKey(sig: { teacherName: string }): string {
+  return (sig.teacherName || '').trim().toLowerCase() || 'teacher';
+}
+
+export function recapCommentCap(options?: { maxComments?: number }): number {
+  const n = options?.maxComments;
+  return typeof n === 'number' && n > 0 ? n : MAX_RECAP_COMMENTS;
+}
+
+function wouldMakeThreeInARow<T extends { teacherName: string }>(result: T[], next: T): boolean {
+  if (result.length < 2) return false;
+  const key = teacherKey(next);
+  return teacherKey(result[result.length - 1]) === key && teacherKey(result[result.length - 2]) === key;
+}
+
+/** Spreads comments so the same teacher is never three-in-a-row when other teachers exist. */
+export function interleaveTeachers<T extends { teacherName: string }>(comments: T[]): T[] {
+  if (comments.length <= 2) return [...comments];
+  const remaining = [...comments];
+  const result: T[] = [];
+  while (remaining.length > 0) {
+    const idx = remaining.findIndex((c) => !wouldMakeThreeInARow(result, c));
+    const pick = idx === -1 ? 0 : idx;
+    result.push(remaining.splice(pick, 1)[0]);
+  }
+  return result;
+}
+
+export function shuffleCommentsAvoidingTripleRun<T extends { teacherName: string }>(comments: T[]): T[] {
+  const shuffled = [...comments];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const current = shuffled[i];
+    const swap = shuffled[j];
+    if (current && swap) {
+      shuffled[i] = swap;
+      shuffled[j] = current;
+    }
+  }
+  return interleaveTeachers(shuffled);
+}
+
+export function resolveOrderedComments<T extends { id: string; note?: string }>(
+  allWithNotes: T[],
+  orderedCommentIds: string[],
+  excludedCommentIds?: Set<string>
+): T[] {
+  const byId = new Map(allWithNotes.map((s) => [s.id, s]));
+  const excluded = excludedCommentIds ?? new Set<string>();
+  return orderedCommentIds
+    .map((id) => byId.get(id))
+    .filter((s): s is T => Boolean(s && s.note?.trim() && !excluded.has(s.id)));
+}
+
+/**
+ * Appends eligible comments onto a curated list until MAX_RECAP_COMMENTS.
+ * First pass honours teacher/self/peer caps. If still short (e.g. after a hide),
+ * a second pass keeps self/peer caps but allows a 4th comment from a teacher so
+ * hide always swaps in a replacement when one exists.
+ */
+export function fillCommentsToMax<T extends { id: string; note?: string; teacherName: string }>(
+  current: T[],
+  allWithNotesNewestFirst: T[],
+  bulkSignatureIds: Set<string>,
+  options: Pick<RecapEmailOptions, 'prioritizeIndividualNotes' | 'excludedCommentIds' | 'maxComments'>
+): T[] {
+  const max = recapCommentCap(options);
+  if (current.length >= max) return current.slice(0, max);
+
+  const excluded = options.excludedCommentIds ?? new Set<string>();
+  const used = new Set(current.map((c) => c.id));
+  const teacherCounts = new Map<string, number>();
+  let selfCount = 0;
+  let peerCount = 0;
+  for (const sig of current) {
+    teacherCounts.set(teacherKey(sig), (teacherCounts.get(teacherKey(sig)) ?? 0) + 1);
+    const kind = getCommentNominationKind(sig);
+    if (kind === 'SELF') selfCount++;
+    else if (kind === 'PEER') peerCount++;
+  }
+
+  let candidatePool = allWithNotesNewestFirst.filter((s) => !excluded.has(s.id) && !used.has(s.id));
+  if (options.prioritizeIndividualNotes && allWithNotesNewestFirst.length > 4) {
+    const individualOnly = candidatePool.filter((s) => !bulkSignatureIds.has(s.id));
+    if (individualOnly.length >= 3) {
+      const bulkOnly = candidatePool.filter((s) => bulkSignatureIds.has(s.id));
+      candidatePool = [...individualOnly, ...bulkOnly];
+    }
+  }
+
+  const result = [...current];
+  const tryAdd = (sig: T, ignoreTeacherCap: boolean): boolean => {
+    if (result.length >= max) return false;
+    if (result.some((c) => c.id === sig.id)) return false;
+    const kind = getCommentNominationKind(sig);
+    if (kind === 'SELF' && selfCount >= MAX_SELF_NOMINATED_COMMENTS) return false;
+    if (kind === 'PEER' && peerCount >= MAX_PEER_NOMINATED_COMMENTS) return false;
+    const key = teacherKey(sig);
+    if (!ignoreTeacherCap && (teacherCounts.get(key) ?? 0) >= MAX_COMMENTS_PER_TEACHER) return false;
+    result.push(sig);
+    teacherCounts.set(key, (teacherCounts.get(key) ?? 0) + 1);
+    if (kind === 'SELF') selfCount++;
+    else if (kind === 'PEER') peerCount++;
+    return true;
+  };
+
+  for (const sig of candidatePool) tryAdd(sig, false);
+  if (result.length < max) {
+    for (const sig of candidatePool) tryAdd(sig, true);
+  }
+  return result;
 }
 
 /**
@@ -128,33 +249,47 @@ export function formatCommentDate(timestamp: number): string {
 }
 
 /**
- * Selects up to MAX_RECAP_COMMENTS (10) comments ordered newest-first,
- * enforcing max 1 self-nominated comment and max 2 peer-nominated comments.
+ * Selects up to MAX_RECAP_COMMENTS comments.
+ * Caps: max 1 self-nominated, max 2 peer-nominated, max 3 per teacher.
+ * Auto-select interleaves teachers so the same teacher is never three-in-a-row.
+ * A saved orderedCommentIds list is used as-is (missing/excluded ids dropped).
  */
 export function selectRecapComments(
   allWithNotesNewestFirst: Signature[],
   bulkSignatureIds: Set<string>,
-  options: Pick<RecapEmailOptions, 'prioritizeIndividualNotes' | 'excludedCommentIds'>
+  options: Pick<
+    RecapEmailOptions,
+    'prioritizeIndividualNotes' | 'excludedCommentIds' | 'orderedCommentIds' | 'maxComments'
+  >
 ): Signature[] {
+  const max = recapCommentCap(options);
   const excluded = options.excludedCommentIds ?? new Set<string>();
+  const orderedIds = (options.orderedCommentIds ?? []).filter(Boolean);
+  if (orderedIds.length > 0) {
+    const ordered = resolveOrderedComments(allWithNotesNewestFirst, orderedIds, excluded);
+    if (ordered.length > 0) {
+      return fillCommentsToMax(ordered, allWithNotesNewestFirst, bulkSignatureIds, options);
+    }
+  }
+
   const available = allWithNotesNewestFirst.filter((s) => !excluded.has(s.id));
 
   let candidatePool = available;
   if (options.prioritizeIndividualNotes && available.length > 4) {
     const individualOnly = available.filter((s) => !bulkSignatureIds.has(s.id));
     if (individualOnly.length >= 3) {
-      // Put individual notes first (newest-first), then bulk notes if still needed to fill
       const bulkOnly = available.filter((s) => bulkSignatureIds.has(s.id));
       candidatePool = [...individualOnly, ...bulkOnly];
     }
   }
 
   const selected: Signature[] = [];
+  const teacherCounts = new Map<string, number>();
   let selfCount = 0;
   let peerCount = 0;
 
   for (const sig of candidatePool) {
-    if (selected.length >= MAX_RECAP_COMMENTS) break;
+    if (selected.length >= max) break;
     const kind = getCommentNominationKind(sig);
     if (kind === 'SELF') {
       if (selfCount >= MAX_SELF_NOMINATED_COMMENTS) continue;
@@ -163,11 +298,13 @@ export function selectRecapComments(
       if (peerCount >= MAX_PEER_NOMINATED_COMMENTS) continue;
       peerCount++;
     }
+    const key = teacherKey(sig);
+    if ((teacherCounts.get(key) ?? 0) >= MAX_COMMENTS_PER_TEACHER) continue;
+    teacherCounts.set(key, (teacherCounts.get(key) ?? 0) + 1);
     selected.push(sig);
   }
 
-  // Keep final selected list strictly newest-first
-  return selected.sort((a, b) => b.timestamp - a.timestamp);
+  return interleaveTeachers(selected);
 }
 
 export function buildStudentRecapSummary(
@@ -247,9 +384,11 @@ export function buildStudentRecapSummary(
       `Throughout the year, our staff look for genuine moments where students demonstrate our core Human Values — Truth, Love, Peace, Right Conduct, and Non-Violence — whether through a quiet act of kindness, steady focus in class, or lending a hand to others.`,
     ];
     closingParagraphs = [
-      nextGrade
-        ? `As ${firstName} steps into ${nextGrade} next year, we look forward to seeing them continue to build confidence, use the Values Passport to set personal goals, and share their strengths across the school.`
-        : `We thank ${firstName} for the positive moments shared with our school community this year and wish them every success ahead.`,
+      isYear10Grade(student.grade)
+        ? `Every one of these moments reflects the positive spirit ${firstName} has shown this year. We hope you enjoy sharing these reflections together as a family and celebrating ${firstName}’s growth.`
+        : nextGrade
+          ? `As ${firstName} steps into ${nextGrade} next year, we look forward to seeing them continue to build confidence, use the Values Passport to set personal goals, and share their strengths across the school.`
+          : `We thank ${firstName} for the positive moments shared with our school community this year and wish them every success ahead.`,
       `Thank you for your ongoing support of our school community, and we wish your family a peaceful and happy holiday break.`,
     ];
   } else {
@@ -299,7 +438,7 @@ export function buildStudentRecapSummary(
     `${firstName}’s 2026 Snapshot:`,
     ...snapshotLines,
     '',
-    `Teacher Comments & Recognition Notes (Newest First):`,
+    `Teacher Comments & Recognition Notes:`,
     '',
     commentLines,
     '',

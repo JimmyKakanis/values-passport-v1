@@ -23,7 +23,7 @@
     - [x] Sidebar with Month & Week Indicators
 - [x] **Super Admin Console**
     - [x] Dynamic Data Migration (Firestore-backed Students/Teachers)
-    - [x] Admin Dashboard (tabs: Analytics, Students, Teachers, Subjects & Settings, Data Migration, Feedback)
+    - [x] Admin Dashboard (tabs: Analytics, Students, Family Emails, Student Emails, Sent Emails, Teachers, Subjects & Settings, Data Migration, Feedback)
     - [x] Manage Students (add/edit, **bulk import parent contacts from `.xlsx`/`.csv`**, parent fields, reset progress, **archive** / **restore**, permanent delete, **sort** by grade, first name, or **last login**, **multi-select** bulk archive/restore, **Show archived**, **Last login** column with relative time and 14-day highlight, **duplicate email merge** banner, **Staff profiles excluded** from directory)
     - [x] Manage Teachers (Add/Remove Access)
     - [x] Manage Subjects (Dynamic Settings)
@@ -100,7 +100,10 @@
 ## In Progress
 
 ## Recently completed
-- [x] **Family Year-in-Review in-app send** (2026-12) — **Admin Console → Family Emails** can send a test recap to the admin and a school-wide Graph blast (`onFamilyRecapBlastRequested`, `family_recap_sent` audit, skip no parent email / 0 stamps / already sent)
+- [x] **Values Badge threshold + Admin Badges tab** (2026-12) — Values Master badges unlock at **20 stamps in a value across at least 6 subjects/settings** (same for all 5 values). **Admin Console → Badges** shows inventory vs 50 per value, who has earned a badge, and who is getting close (10+ stamps). Shared rule in [`utils/valueMasterBadges.ts`](../utils/valueMasterBadges.ts)
+- [x] **Student 2026 wrap-up emails** (2026-12) — **Admin Console → Student Emails** second-person wrap-up to school emails (`AdminStudentWrapupEmails`, `utils/studentWrapupEmail.ts`, `onStudentWrapupBlastRequested`); 5 shout-outs with family mix/drafts; login CTA; Year 10 growth close; skip 0 stamps; Sent Emails includes `student_wrapup_sent`
+- [x] **Family Emails drafts, teacher mix, Year 10 sign-off** (2026-12) — max 3 comments per teacher and no three-in-a-row interleave; hide / randomise / drag-reorder persist in `family_recap_drafts` and are used on send; Year 10 LIGHT closing talks about growth this year instead of Year 11
+- [x] **Family Year-in-Review in-app send** (2026-12) — **Admin Console → Family Emails** can send a test recap to the admin and a school-wide Graph blast (`onFamilyRecapBlastRequested`, `family_recap_sent` audit, skip no parent email / 0 stamps / already sent). Production Graph tests verified 2026-12-01; school-send steps in [`docs/technical.md`](technical.md).
 - [x] **Vercel Web Analytics** (2026-11) — `@vercel/analytics` on login and inside `HashRouter`; in-app pageviews use React Router paths; `/student/:id` redacted
 - [x] **Required sub-value on stamp awards** (2026-11) — Teacher Console **Award Stamps** requires a sub-value chip before save; Award button stays disabled until one is chosen; [`addSignature`](../services/dataService.ts) refuses empty tags so Firestore no longer silently drops stamps; **Edit stamp** also requires a sub-value
 - [x] **Styled Unseen Stamps Re-Engagement Email & Admin Blast Control** (2026-11) — upgraded `functions/src/unseenStampsEmail.ts` and `utils/unseenStampsEmailTemplate.ts` to an app-styled HTML email with value pills, up to 2 teaser teacher comments, a "+ more waiting inside" banner, and a prominent login CTA button; added `onUnseenEmailBlastRequested` Cloud Function (`functions/src/index.ts`, Node 22) and `UnseenStampsCampaignCard.tsx` in **Admin Console → Sent Emails**; deployed and sent to 15 newly eligible students

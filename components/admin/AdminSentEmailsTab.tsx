@@ -8,6 +8,7 @@ import {
   ChevronUp,
   Clock,
   Filter,
+  GraduationCap,
   Loader2,
   Mail,
   RefreshCw,
@@ -64,6 +65,11 @@ const KIND_META: Record<
     badgeClass: 'bg-emerald-100 text-emerald-950 border-emerald-300',
     icon: <Sparkles size={13} className="shrink-0" />,
   },
+  STUDENT_WRAPUP: {
+    label: 'Student 2026 Wrap-up',
+    badgeClass: 'bg-teal-100 text-teal-950 border-teal-300',
+    icon: <GraduationCap size={13} className="shrink-0" />,
+  },
 };
 
 export const AdminSentEmailsTab: React.FC = () => {
@@ -92,6 +98,7 @@ export const AdminSentEmailsTab: React.FC = () => {
       unseen: list.filter((e) => e.kind === 'UNSEEN_STAMPS').length,
       achievement: list.filter((e) => e.kind === 'ACHIEVEMENT').length,
       familyRecap: list.filter((e) => e.kind === 'FAMILY_RECAP').length,
+      studentWrapup: list.filter((e) => e.kind === 'STUDENT_WRAPUP').length,
       digests: list.filter(
         (e) =>
           e.kind === 'STUDENT_DIGEST' ||
@@ -304,6 +311,9 @@ export const AdminSentEmailsTab: React.FC = () => {
             <option value="PARENT_DIGEST">Parent Weekly Digest</option>
             <option value="FAMILY_RECAP">
               Family Year-in-Review ({countsByKind.familyRecap})
+            </option>
+            <option value="STUDENT_WRAPUP">
+              Student 2026 Wrap-up ({countsByKind.studentWrapup})
             </option>
           </select>
 

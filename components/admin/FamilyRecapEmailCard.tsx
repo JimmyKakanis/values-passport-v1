@@ -1,14 +1,17 @@
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import { Reorder } from 'framer-motion';
 import {
   Check,
   Copy,
   ExternalLink,
   FileText,
+  Loader2,
   Mail,
   MessageSquare,
   Reply,
   RotateCcw,
   Send,
+  Shuffle,
   Sparkles,
   Stamp,
 } from 'lucide-react';
@@ -17,34 +20,45 @@ import { defaultAvatarUrlForName, resolveStudentAvatarUrl } from '../../services
 import { Signature } from '../../types';
 import {
   getRecapTierLabel,
+  MAX_COMMENTS_PER_TEACHER,
   MAX_PEER_NOMINATED_COMMENTS,
   MAX_RECAP_COMMENTS,
   MAX_SELF_NOMINATED_COMMENTS,
   StudentRecapSummary,
 } from '../../utils/familyRecapEmail';
 import { Logo } from '../Logo';
-import { FamilyRecapCommentItem } from './FamilyRecapCommentItem';
+import { SortableFamilyRecapCommentItem } from './FamilyRecapCommentItem';
 
 interface Props {
   summary: StudentRecapSummary;
   includeStampCounts: boolean;
   excludedCount: number;
+  hasDraft?: boolean;
+  draftSaveStatus?: 'idle' | 'saving' | 'saved' | 'error';
+  draftSaveError?: string;
   sendingTest?: boolean;
   onSendTest?: () => void;
   onSaveNote: (sig: Signature, newNote: string) => Promise<boolean>;
   onExcludeComment: (sigId: string) => void;
   onResetExcluded: () => void;
+  onRandomiseComments: () => void;
+  onReorderComments: (orderedIds: string[]) => void;
 }
 
 export const FamilyRecapEmailCard: React.FC<Props> = ({
   summary,
   includeStampCounts,
   excludedCount,
+  hasDraft,
+  draftSaveStatus = 'idle',
+  draftSaveError,
   sendingTest,
   onSendTest,
   onSaveNote,
   onExcludeComment,
   onResetExcluded,
+  onRandomiseComments,
+  onReorderComments,
 }) => {
   const [viewMode, setViewMode] = useState<'STYLED' | 'PLAIN'>('STYLED');
   const [copiedKind, setCopiedKind] = useState<'STYLED' | 'PLAIN' | null>(null);
@@ -72,6 +86,29 @@ export const FamilyRecapEmailCard: React.FC<Props> = ({
   } = summary;
 
   const showCountsInSnapshot = includeStampCounts && effectiveTier !== 'LIGHT';
+  const commentIds = comments.map((c) => c.id);
+  const [dragOrder, setDragOrder] = useState(commentIds);
+  const [isDragging, setIsDragging] = useState(false);
+  const displayIds = isDragging ? dragOrder : commentIds;
+  const dragOrderRef = useRef(displayIds);
+  dragOrderRef.current = displayIds;
+
+  const commentsById = useMemo(
+    () => new Map(comments.map((c) => [c.id, c])),
+    [comments]
+  );
+  const orderedComments = displayIds
+    .map((id) => commentsById.get(id))
+    .filter((sig): sig is Signature => Boolean(sig));
+  const visibleComments = orderedComments.length > 0 ? orderedComments : comments;
+
+  const handleDragStart = () => setIsDragging(true);
+  const handleDragEnd = () => {
+    const next = dragOrderRef.current;
+    setIsDragging(false);
+    if (next.join('|') === commentIds.join('|')) return;
+    onReorderComments(next);
+  };
 
   const handleCopyStyled = async () => {
     try {
@@ -359,22 +396,50 @@ export const FamilyRecapEmailCard: React.FC<Props> = ({
                     )
                   </h4>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    Newest first &bull; Max {MAX_RECAP_COMMENTS} comments &bull; Max{' '}
-                    {MAX_SELF_NOMINATED_COMMENTS} self-nominated &amp; {MAX_PEER_NOMINATED_COMMENTS}{' '}
-                    peer-nominated &bull; Click any comment to edit
+                    Max {MAX_RECAP_COMMENTS} comments &bull; Max {MAX_COMMENTS_PER_TEACHER} per
+                    teacher &bull; Max {MAX_SELF_NOMINATED_COMMENTS} self-nominated &amp;{' '}
+                    {MAX_PEER_NOMINATED_COMMENTS} peer-nominated &bull; Drag to reorder &bull;
+                    Drafts auto-save
                   </p>
                 </div>
 
-                {excludedCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={onResetExcluded}
-                    className="text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2.5 py-1.5 rounded-lg flex items-center gap-1"
-                  >
-                    <RotateCcw size={12} /> Restore {excludedCount} hidden comment
-                    {excludedCount === 1 ? '' : 's'}
-                  </button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {draftSaveStatus === 'saving' && (
+                    <span className="text-[11px] font-semibold text-gray-500 flex items-center gap-1">
+                      <Loader2 size={12} className="animate-spin" /> Saving draft…
+                    </span>
+                  )}
+                  {draftSaveStatus === 'saved' && hasDraft && (
+                    <span className="text-[11px] font-semibold text-emerald-700">Draft saved</span>
+                  )}
+                  {draftSaveStatus === 'error' && (
+                    <span className="text-[11px] font-semibold text-red-700 max-w-xs">
+                      Could not save draft
+                      {draftSaveError ? `: ${draftSaveError}` : ''}
+                    </span>
+                  )}
+                  {comments.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={onRandomiseComments}
+                      className="text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2.5 py-1.5 rounded-lg flex items-center gap-1"
+                    >
+                      <Shuffle size={12} /> Randomise order
+                    </button>
+                  )}
+                  {hasDraft && (
+                    <button
+                      type="button"
+                      onClick={onResetExcluded}
+                      className="text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2.5 py-1.5 rounded-lg flex items-center gap-1"
+                    >
+                      <RotateCcw size={12} />{' '}
+                      {excludedCount > 0
+                        ? `Reset to auto (${excludedCount} hidden)`
+                        : 'Reset to auto selection'}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {comments.length === 0 ? (
@@ -382,16 +447,26 @@ export const FamilyRecapEmailCard: React.FC<Props> = ({
                   No written teacher comments recorded on this student’s stamps yet.
                 </div>
               ) : (
-                <ul className="space-y-3">
-                  {comments.map((sig) => (
-                    <FamilyRecapCommentItem
+                <Reorder.Group
+                  axis="y"
+                  values={visibleComments.map((c) => c.id)}
+                  onReorder={(ids) => {
+                    setIsDragging(true);
+                    setDragOrder(ids);
+                  }}
+                  className="space-y-3"
+                >
+                  {visibleComments.map((sig) => (
+                    <SortableFamilyRecapCommentItem
                       key={sig.id}
                       sig={sig}
                       onSaveNote={onSaveNote}
                       onExcludeFromEmail={onExcludeComment}
+                      onDragStart={handleDragStart}
+                      onDragEnd={handleDragEnd}
                     />
                   ))}
-                </ul>
+                </Reorder.Group>
               )}
             </div>
 

@@ -32,6 +32,7 @@ export interface FamilyRecapSendOptions {
   prioritizeIndividualNotes: boolean;
   replyToEmail?: string;
   excludedCommentIdsByStudent?: Record<string, string[]>;
+  orderedCommentIdsByStudent?: Record<string, string[]>;
   requestedByEmail?: string;
 }
 
@@ -127,17 +128,18 @@ async function sendWithRetry(
   return sendMailWithGraph(accessToken, senderUpn, to, subject, htmlBody, replyTo);
 }
 
-export function parseFamilyRecapRequest(data: Record<string, unknown>): FamilyRecapSendOptions {
-  const excludedRaw = data.excludedCommentIdsByStudent;
-  const excludedCommentIdsByStudent: Record<string, string[]> = {};
-  if (excludedRaw && typeof excludedRaw === "object" && !Array.isArray(excludedRaw)) {
-    for (const [sid, ids] of Object.entries(excludedRaw as Record<string, unknown>)) {
-      if (Array.isArray(ids)) {
-        excludedCommentIdsByStudent[sid] = ids.filter((id): id is string => typeof id === "string");
-      }
+function parseStringIdMap(raw: unknown): Record<string, string[]> {
+  const result: Record<string, string[]> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return result;
+  for (const [sid, ids] of Object.entries(raw as Record<string, unknown>)) {
+    if (Array.isArray(ids)) {
+      result[sid] = ids.filter((id): id is string => typeof id === "string");
     }
   }
+  return result;
+}
 
+export function parseFamilyRecapRequest(data: Record<string, unknown>): FamilyRecapSendOptions {
   return {
     mode: data.mode === "test" ? "test" : "all",
     studentId: typeof data.studentId === "string" ? data.studentId : undefined,
@@ -152,7 +154,8 @@ export function parseFamilyRecapRequest(data: Record<string, unknown>): FamilyRe
       typeof data.replyToEmail === "string" && data.replyToEmail.trim()
         ? data.replyToEmail.trim()
         : undefined,
-    excludedCommentIdsByStudent,
+    excludedCommentIdsByStudent: parseStringIdMap(data.excludedCommentIdsByStudent),
+    orderedCommentIdsByStudent: parseStringIdMap(data.orderedCommentIdsByStudent),
     requestedByEmail: typeof data.requestedByEmail === "string" ? data.requestedByEmail : undefined,
   };
 }
@@ -186,11 +189,33 @@ export async function runFamilyRecapEmails(
   ).trim();
   const now = Date.now();
 
-  const [studentsSnap, sigsSnap, sentSnap] = await Promise.all([
+  const [studentsSnap, sigsSnap, sentSnap, draftsSnap] = await Promise.all([
     db().collection("students").get(),
     db().collection("signatures").get(),
     db().collection("family_recap_sent").get(),
+    db().collection("family_recap_drafts").get(),
   ]);
+
+  const draftsByStudent = new Map<string, { excludedCommentIds: string[]; orderedCommentIds: string[] }>();
+  draftsSnap.docs.forEach((d) => {
+    const data = d.data() as {
+      studentId?: string;
+      year?: string;
+      excludedCommentIds?: unknown;
+      orderedCommentIds?: unknown;
+    };
+    const studentId = typeof data.studentId === "string" && data.studentId ? data.studentId : d.id.replace(/_2026$/, "");
+    if (!studentId) return;
+    if (data.year && data.year !== FAMILY_RECAP_YEAR) return;
+    draftsByStudent.set(studentId, {
+      excludedCommentIds: Array.isArray(data.excludedCommentIds)
+        ? data.excludedCommentIds.filter((id): id is string => typeof id === "string")
+        : [],
+      orderedCommentIds: Array.isArray(data.orderedCommentIds)
+        ? data.orderedCommentIds.filter((id): id is string => typeof id === "string")
+        : [],
+    });
+  });
 
   const alreadySentIds = new Set<string>();
   sentSnap.docs.forEach((d) => {
@@ -277,12 +302,17 @@ export async function runFamilyRecapEmails(
       }
     }
 
-    const excludedList = options.excludedCommentIdsByStudent?.[studentId] ?? [];
+    const draft = draftsByStudent.get(studentId);
+    const excludedList =
+      draft?.excludedCommentIds ?? options.excludedCommentIdsByStudent?.[studentId] ?? [];
+    const orderedList =
+      draft?.orderedCommentIds ?? options.orderedCommentIdsByStudent?.[studentId] ?? [];
     const recap = buildFamilyRecapEmail(student, sigs, bulkSignatureIds, {
       templateMode: options.templateMode,
       includeStampCounts: options.includeStampCounts,
       prioritizeIndividualNotes: options.prioritizeIndividualNotes,
       excludedCommentIds: new Set(excludedList),
+      orderedCommentIds: orderedList,
       replyToEmail,
     });
 

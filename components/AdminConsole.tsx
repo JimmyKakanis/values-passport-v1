@@ -22,7 +22,8 @@ import {
   LogIn,
   FileSpreadsheet,
   Mail,
-  Send
+  Send,
+  Award
 } from 'lucide-react';
 import { format, formatDistanceToNow } from 'date-fns';
 import { Student, Teacher, SystemSettings, FeedbackSubmission, UserRole, Subject } from '../types';
@@ -61,7 +62,9 @@ import {
 import { SchoolAnalytics } from './SchoolAnalytics';
 import { ParentContactImportModal } from './ParentContactImportModal';
 import { AdminFamilyRecapEmails } from './admin/AdminFamilyRecapEmails';
+import { AdminStudentWrapupEmails } from './admin/AdminStudentWrapupEmails';
 import { AdminSentEmailsTab } from './admin/AdminSentEmailsTab';
+import { AdminValueBadges } from './admin/AdminValueBadges';
 
 type StudentDirectorySortKey = 'firstName' | 'grade' | 'lastLogin';
 
@@ -91,7 +94,7 @@ function firstNameFromFullName(fullName: string): string {
 }
 
 export const AdminConsole: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'ANALYTICS' | 'STUDENTS' | 'FAMILY_EMAILS' | 'SENT_EMAILS' | 'TEACHERS' | 'SETTINGS' | 'MIGRATION' | 'FEEDBACK'>('ANALYTICS');
+  const [activeTab, setActiveTab] = useState<'ANALYTICS' | 'STUDENTS' | 'BADGES' | 'FAMILY_EMAILS' | 'STUDENT_EMAILS' | 'SENT_EMAILS' | 'TEACHERS' | 'SETTINGS' | 'MIGRATION' | 'FEEDBACK'>('ANALYTICS');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -157,7 +160,7 @@ export const AdminConsole: React.FC = () => {
         const data = await getAllFeedbackSubmissions();
         setFeedbackSubmissions(data);
       }
-      // Analytics fetches its own data internally
+      // Analytics, Badges, and email tabs fetch their own data internally
     } catch (err) {
       console.error(err);
       setError('Failed to load data.');
@@ -735,6 +738,16 @@ export const AdminConsole: React.FC = () => {
           <GraduationCap size={20} /> Students
         </button>
         <button
+          onClick={() => setActiveTab('BADGES')}
+          className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-lg font-medium transition-colors whitespace-nowrap ${
+            activeTab === 'BADGES'
+              ? 'bg-emerald-100 text-emerald-900'
+              : 'text-gray-500 hover:text-gray-900 hover:bg-gray-50'
+          }`}
+        >
+          <Award size={20} /> Badges
+        </button>
+        <button
           onClick={() => setActiveTab('FAMILY_EMAILS')}
           className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-lg font-medium transition-colors whitespace-nowrap ${
             activeTab === 'FAMILY_EMAILS' 
@@ -743,6 +756,16 @@ export const AdminConsole: React.FC = () => {
           }`}
         >
           <Mail size={20} /> Family Emails
+        </button>
+        <button
+          onClick={() => setActiveTab('STUDENT_EMAILS')}
+          className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-lg font-medium transition-colors whitespace-nowrap ${
+            activeTab === 'STUDENT_EMAILS' 
+              ? 'bg-emerald-100 text-emerald-900' 
+              : 'text-gray-500 hover:text-gray-900 hover:bg-gray-50'
+          }`}
+        >
+          <GraduationCap size={20} /> Student Emails
         </button>
         <button
           onClick={() => setActiveTab('SENT_EMAILS')}
@@ -823,8 +846,16 @@ export const AdminConsole: React.FC = () => {
                 <AdminFamilyRecapEmails />
             )}
 
+            {activeTab === 'STUDENT_EMAILS' && (
+                <AdminStudentWrapupEmails />
+            )}
+
             {activeTab === 'SENT_EMAILS' && (
                 <AdminSentEmailsTab />
+            )}
+
+            {activeTab === 'BADGES' && (
+                <AdminValueBadges />
             )}
 
             {activeTab === 'STUDENTS' && (

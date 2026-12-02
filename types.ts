@@ -376,7 +376,8 @@ export type SentEmailKind =
   | 'STUDENT_DIGEST'
   | 'TEACHER_DIGEST'
   | 'PARENT_DIGEST'
-  | 'FAMILY_RECAP';
+  | 'FAMILY_RECAP'
+  | 'STUDENT_WRAPUP';
 
 export interface SentEmailLogEntry {
   id: string;
@@ -443,6 +444,15 @@ export interface FamilyRecapBlastRunSummary {
 
 export type FamilyRecapBlastMode = 'test' | 'all';
 
+export interface FamilyRecapDraft {
+  studentId: string;
+  year: string;
+  excludedCommentIds: string[];
+  orderedCommentIds: string[];
+  updatedAt: number;
+  updatedByEmail?: string;
+}
+
 export interface FamilyRecapBlastRequest {
   mode: FamilyRecapBlastMode;
   studentId?: string;
@@ -452,7 +462,43 @@ export interface FamilyRecapBlastRequest {
   prioritizeIndividualNotes: boolean;
   replyToEmail: string;
   excludedCommentIdsByStudent: Record<string, string[]>;
+  orderedCommentIdsByStudent?: Record<string, string[]>;
   requestedByEmail?: string;
+}
+
+export interface StudentWrapupDraft {
+  studentId: string;
+  year: string;
+  excludedCommentIds: string[];
+  orderedCommentIds: string[];
+  updatedAt: number;
+  updatedByEmail?: string;
+}
+
+export type StudentWrapupBlastMode = 'test' | 'all';
+
+export interface StudentWrapupBlastRequest {
+  mode: StudentWrapupBlastMode;
+  studentId?: string;
+  overrideToEmail?: string;
+  templateMode: 'AUTO' | 'HIGH' | 'MODERATE' | 'LIGHT' | 'UNIVERSAL';
+  includeStampCounts: boolean;
+  prioritizeIndividualNotes: boolean;
+  replyToEmail: string;
+  excludedCommentIdsByStudent: Record<string, string[]>;
+  orderedCommentIdsByStudent?: Record<string, string[]>;
+  requestedByEmail?: string;
+}
+
+export interface StudentWrapupBlastRunSummary {
+  sent: number;
+  skippedNoStudentEmail: number;
+  skippedNoStamps: number;
+  skippedArchived: number;
+  skippedAlreadySent: number;
+  skippedNotFound: number;
+  failed: number;
+  failedStudentIds: string[];
 }
 
 export interface SentEmailsAdminOverview {

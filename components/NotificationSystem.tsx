@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useRef } from 'react';
+import { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import Confetti from 'react-confetti';
@@ -22,6 +22,26 @@ import type { DailyIntention, ValueReflection, GoalCheckIn, StudentEngagementSta
 import { enqueueAchievementEmailNotification } from '../services/emailNotificationService';
 import { Signature, PlannerItem, AchievementDefinition } from '../types';
 import { ACHIEVEMENTS } from '../constants';
+
+// #region agent log
+const agentDebugLog = (payload: {
+  location: string;
+  message: string;
+  hypothesisId: string;
+  data?: Record<string, unknown>;
+  runId?: string;
+}) => {
+  fetch('http://127.0.0.1:7734/ingest/93bf1b1a-8bad-4cdd-ba40-041ea4a0ad57', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': '791d1a' },
+    body: JSON.stringify({
+      sessionId: '791d1a',
+      timestamp: Date.now(),
+      ...payload,
+    }),
+  }).catch(() => {});
+};
+// #endregion
 
 // --- Types ---
 
@@ -201,16 +221,34 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [modalQueue, setModalQueue] = useState<NotificationItem[]>([]);
   const [currentModal, setCurrentModal] = useState<NotificationItem | null>(null);
 
-  const addNotification = (item: Omit<NotificationItem, 'id'>) => {
+  const addNotification = useCallback((item: Omit<NotificationItem, 'id'>) => {
     const id = Math.random().toString(36).substr(2, 9);
     const fullItem = { ...item, id };
 
     if (item.type === 'ACHIEVEMENT' || item.type === 'REWARD') {
+      // #region agent log
+      agentDebugLog({
+        location: 'NotificationSystem.tsx:addNotification',
+        message: 'modal notification queued',
+        hypothesisId: 'H5',
+        data: {
+          type: item.type,
+          title: item.title,
+          message: item.message,
+          uaSafari: /^((?!chrome|android).)*safari/i.test(navigator.userAgent),
+        },
+      });
+      // #endregion
       setModalQueue(prev => [...prev, fullItem]);
     } else {
       setNotifications(prev => [...prev, fullItem]);
     }
-  };
+  }, []);
+
+  const notificationContextValue = useMemo(
+    () => ({ addNotification }),
+    [addNotification]
+  );
 
   const removeNotification = (id: string) => {
     setNotifications(prev => prev.filter(n => n.id !== id));
@@ -225,7 +263,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   }, [currentModal, modalQueue]);
 
   return (
-    <NotificationContext.Provider value={{ addNotification }}>
+    <NotificationContext.Provider value={notificationContextValue}>
       {children}
       
       {/* Toast Container */}
@@ -361,6 +399,24 @@ export const NotificationController: React.FC<{ studentId: string | null }> = ({
     const prevUnlockedSet = new Set(prevUnlockedRef.current);
     const newUnlocked = unlockedIds.filter(id => !prevUnlockedSet.has(id));
 
+    // #region agent log
+    agentDebugLog({
+      location: 'NotificationSystem.tsx:checkAchievements',
+      message: 'achievement diff computed',
+      hypothesisId: 'H1',
+      data: {
+        sid,
+        isInitialLoad: isInitialLoad.current,
+        prevUnlockedCount: prevUnlockedRef.current.length,
+        unlockedCount: unlockedIds.length,
+        newUnlocked,
+        newUnlockedCount: newUnlocked.length,
+        sigCount: signatures.length,
+        engagementIntentionCount: engagementStatsRef.current.intentionCount,
+      },
+    });
+    // #endregion
+
     // HEURISTIC SAFEGUARD: If we are unlocking a huge number of achievements at once (>5) AND it matches the total count,
     // it's likely a bug where prevRef was lost. Suppress it.
     const isSuspiciousUpdate = newUnlocked.length > 5 && newUnlocked.length === unlockedIds.length;
@@ -389,6 +445,19 @@ export const NotificationController: React.FC<{ studentId: string | null }> = ({
 
   // 2. Subscriptions & Logic
   useEffect(() => {
+    // #region agent log
+    agentDebugLog({
+      location: 'NotificationSystem.tsx:subscriptionEffect',
+      message: loadingProfile || !studentId ? 'effect skip/reset branch' : 'effect subscribe branch',
+      hypothesisId: 'H1',
+      data: {
+        studentId: studentId ?? null,
+        loadingProfile,
+        uaSafari: /^((?!chrome|android).)*safari/i.test(navigator.userAgent),
+      },
+    });
+    // #endregion
+
     if (!studentId || loadingProfile) {
       // Reset refs on logout or loading
       prevSignaturesRef.current = [];
@@ -420,6 +489,8 @@ export const NotificationController: React.FC<{ studentId: string | null }> = ({
       isStaffParticipantRef.current = false;
       return;
     }
+
+    let initialLoadTimeoutId: ReturnType<typeof setTimeout> | undefined;
 
     // Subscribe to Signatures
     const unsubSig = subscribeToSignatures(studentId, (signatures) => {
@@ -470,9 +541,25 @@ export const NotificationController: React.FC<{ studentId: string | null }> = ({
       prevSignaturesRef.current = signatures;
       checkAchievements(studentId, signatures, claimedIds, plannerItems);
       
-      // If this was the first load of signatures, we might want to check if all data is in
       if (isInitialLoad.current) {
-        setTimeout(() => { isInitialLoad.current = false; }, 1000);
+        if (initialLoadTimeoutId !== undefined) {
+          clearTimeout(initialLoadTimeoutId);
+        }
+        initialLoadTimeoutId = setTimeout(() => {
+          // #region agent log
+          agentDebugLog({
+            location: 'NotificationSystem.tsx:isInitialLoadTimeout',
+            message: 'isInitialLoad set false',
+            hypothesisId: 'H2',
+            data: {
+              studentId,
+              prevUnlockedCount: prevUnlockedRef.current.length,
+              stillInitialFlag: isInitialLoad.current,
+            },
+          });
+          // #endregion
+          isInitialLoad.current = false;
+        }, 1000);
       }
     });
 
@@ -553,6 +640,17 @@ export const NotificationController: React.FC<{ studentId: string | null }> = ({
     });
 
     return () => {
+      // #region agent log
+      agentDebugLog({
+        location: 'NotificationSystem.tsx:subscriptionEffect:cleanup',
+        message: 'subscription effect cleanup',
+        hypothesisId: 'H1',
+        data: { studentId, clearedInitialLoadTimer: initialLoadTimeoutId !== undefined },
+      });
+      // #endregion
+      if (initialLoadTimeoutId !== undefined) {
+        clearTimeout(initialLoadTimeoutId);
+      }
       unsubSig();
       unsubPlanner();
       unsubClaimed();

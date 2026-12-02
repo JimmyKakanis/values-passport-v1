@@ -19,17 +19,25 @@ import {
   updateSignatureAsStaff,
 } from '../../services/dataService';
 import {
+  deleteFamilyRecapDraft,
+  fetchFamilyRecapDrafts,
+  saveFamilyRecapDraft,
+} from '../../services/familyRecapDrafts';
+import {
   fetchFamilyRecapSentStudentIds,
   triggerFamilyRecapBlast,
 } from '../../services/sentEmailsService';
-import { FamilyRecapBlastRunSummary, Signature, Student } from '../../types';
+import { FamilyRecapBlastRunSummary, FamilyRecapDraft, Signature, Student } from '../../types';
 import {
   buildBulkSignatureIdSet,
   buildStudentRecapSummary,
   DEFAULT_SECONDARY_REPLY_TO_EMAIL,
+  FAMILY_RECAP_YEAR,
+  fillCommentsToMax,
   getRecapTier,
   RecapTemplateMode,
   RecapTier,
+  shuffleCommentsAvoidingTripleRun,
 } from '../../utils/familyRecapEmail';
 import { FamilyRecapEmailCard } from './FamilyRecapEmailCard';
 import { FamilyRecapSendBar } from './FamilyRecapSendBar';
@@ -49,7 +57,9 @@ export const AdminFamilyRecapEmails: React.FC = () => {
   const [includeStampCounts, setIncludeStampCounts] = useState(true);
   const [prioritizeIndividualNotes, setPrioritizeIndividualNotes] = useState(true);
   const [replyToEmail, setReplyToEmail] = useState(DEFAULT_SECONDARY_REPLY_TO_EMAIL);
-  const [excludedByStudent, setExcludedByStudent] = useState<Record<string, string[]>>({});
+  const [draftsByStudent, setDraftsByStudent] = useState<Record<string, FamilyRecapDraft>>({});
+  const [draftSaveStatus, setDraftSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [draftSaveError, setDraftSaveError] = useState('');
 
   // Selected student id
   const [selectedStudentId, setSelectedStudentId] = useState<string>('');
@@ -66,14 +76,16 @@ export const AdminFamilyRecapEmails: React.FC = () => {
     const load = async () => {
       setLoading(true);
       await reloadStudentsCacheFromFirestore();
-      const [roster, allSigs] = await Promise.all([
+      const [roster, allSigs, drafts] = await Promise.all([
         Promise.resolve(getSchoolStudents()),
         getAllSignatures(),
+        fetchFamilyRecapDrafts(),
       ]);
       const sentIds = await fetchFamilyRecapSentStudentIds();
       if (!mounted) return;
       setStudents(roster);
       setSignatures(allSigs);
+      setDraftsByStudent(drafts);
       setAlreadySentIds(sentIds);
       setLoading(false);
     };
@@ -161,10 +173,11 @@ export const AdminFamilyRecapEmails: React.FC = () => {
     );
   }, [studentRows, filteredRows, selectedStudentId]);
 
+  const activeDraft = activeRow ? draftsByStudent[activeRow.student.id] : undefined;
+
   const activeExcludedIds = useMemo(() => {
-    if (!activeRow) return new Set<string>();
-    return new Set(excludedByStudent[activeRow.student.id] ?? []);
-  }, [activeRow, excludedByStudent]);
+    return new Set(activeDraft?.excludedCommentIds ?? []);
+  }, [activeDraft]);
 
   const activeSummary = useMemo(() => {
     if (!activeRow) return null;
@@ -177,6 +190,7 @@ export const AdminFamilyRecapEmails: React.FC = () => {
         includeStampCounts,
         prioritizeIndividualNotes,
         excludedCommentIds: activeExcludedIds,
+        orderedCommentIds: activeDraft?.orderedCommentIds,
         replyToEmail,
       }
     );
@@ -187,6 +201,7 @@ export const AdminFamilyRecapEmails: React.FC = () => {
     includeStampCounts,
     prioritizeIndividualNotes,
     activeExcludedIds,
+    activeDraft?.orderedCommentIds,
     replyToEmail,
   ]);
 
@@ -210,23 +225,89 @@ export const AdminFamilyRecapEmails: React.FC = () => {
     return false;
   };
 
+  const persistDraft = async (draft: FamilyRecapDraft) => {
+    setDraftSaveStatus('saving');
+    setDraftSaveError('');
+    setDraftsByStudent((prev) => ({ ...prev, [draft.studentId]: draft }));
+    try {
+      await saveFamilyRecapDraft(draft);
+      setDraftSaveStatus('saved');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setDraftSaveStatus('error');
+      setDraftSaveError(msg);
+    }
+  };
+
   const handleExcludeComment = (sigId: string) => {
-    if (!activeRow) return;
+    if (!activeRow || !activeSummary) return;
     const sid = activeRow.student.id;
-    setExcludedByStudent((prev) => {
-      const current = prev[sid] ?? [];
-      if (current.includes(sigId)) return prev;
-      return { ...prev, [sid]: [...current, sigId] };
+    const excluded = [...(activeDraft?.excludedCommentIds ?? [])];
+    if (!excluded.includes(sigId)) excluded.push(sigId);
+    const remaining = activeSummary.comments.filter((c) => c.id !== sigId);
+    const filled = fillCommentsToMax(
+      remaining,
+      activeSummary.allCommentsNewestFirst,
+      bulkSignatureIds,
+      {
+        prioritizeIndividualNotes,
+        excludedCommentIds: new Set(excluded),
+      }
+    );
+    void persistDraft({
+      studentId: sid,
+      year: FAMILY_RECAP_YEAR,
+      excludedCommentIds: excluded,
+      orderedCommentIds: filled.map((c) => c.id),
+      updatedAt: Date.now(),
+      updatedByEmail: auth.currentUser?.email || '',
     });
   };
 
   const handleResetExcludedForStudent = () => {
     if (!activeRow) return;
     const sid = activeRow.student.id;
-    setExcludedByStudent((prev) => {
+    setDraftsByStudent((prev) => {
       const next = { ...prev };
       delete next[sid];
       return next;
+    });
+    setDraftSaveStatus('saving');
+    setDraftSaveError('');
+    void deleteFamilyRecapDraft(sid)
+      .then(() => setDraftSaveStatus('saved'))
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        setDraftSaveStatus('error');
+        setDraftSaveError(msg);
+      });
+  };
+
+  const handleRandomiseComments = () => {
+    if (!activeRow || !activeSummary) return;
+    const shuffled = shuffleCommentsAvoidingTripleRun(activeSummary.comments);
+    void persistDraft({
+      studentId: activeRow.student.id,
+      year: FAMILY_RECAP_YEAR,
+      excludedCommentIds: activeDraft?.excludedCommentIds ?? [],
+      orderedCommentIds: shuffled.map((c) => c.id),
+      updatedAt: Date.now(),
+      updatedByEmail: auth.currentUser?.email || '',
+    });
+  };
+
+  const handleReorderComments = (orderedIds: string[]) => {
+    if (!activeRow) return;
+    const excluded = activeDraft?.excludedCommentIds ?? [];
+    const excludedSet = new Set(excluded);
+    const nextIds = orderedIds.filter((id) => !excludedSet.has(id));
+    void persistDraft({
+      studentId: activeRow.student.id,
+      year: FAMILY_RECAP_YEAR,
+      excludedCommentIds: excluded,
+      orderedCommentIds: nextIds,
+      updatedAt: Date.now(),
+      updatedByEmail: auth.currentUser?.email || '',
     });
   };
 
@@ -253,14 +334,20 @@ export const AdminFamilyRecapEmails: React.FC = () => {
     return { ready, missingParent, zeroStamps, alreadySent };
   }, [studentRows, alreadySentIds]);
 
-  const buildExcludedPayload = (studentId?: string): Record<string, string[]> => {
-    if (studentId) {
-      const ids = excludedByStudent[studentId];
-      return ids && ids.length > 0 ? { [studentId]: ids } : {};
+  const buildDraftIdPayload = (
+    field: 'excludedCommentIds' | 'orderedCommentIds',
+    studentId?: string
+  ): Record<string, string[]> => {
+    const result: Record<string, string[]> = {};
+    const source = studentId
+      ? { [studentId]: draftsByStudent[studentId] }
+      : draftsByStudent;
+    for (const [sid, draft] of Object.entries(source)) {
+      if (!draft) continue;
+      const ids = draft[field];
+      if (ids.length > 0) result[sid] = ids;
     }
-    return Object.fromEntries(
-      Object.entries(excludedByStudent).filter(([, ids]) => ids.length > 0)
-    );
+    return result;
   };
 
   const runBlast = async (mode: 'test' | 'all') => {
@@ -296,7 +383,12 @@ export const AdminFamilyRecapEmails: React.FC = () => {
       includeStampCounts,
       prioritizeIndividualNotes,
       replyToEmail,
-      excludedCommentIdsByStudent: buildExcludedPayload(
+      excludedCommentIdsByStudent: buildDraftIdPayload(
+        'excludedCommentIds',
+        mode === 'test' ? activeRow?.student.id : undefined
+      ),
+      orderedCommentIdsByStudent: buildDraftIdPayload(
+        'orderedCommentIds',
         mode === 'test' ? activeRow?.student.id : undefined
       ),
       requestedByEmail: auth.currentUser?.email || testEmail.trim(),
@@ -340,7 +432,7 @@ export const AdminFamilyRecapEmails: React.FC = () => {
             Family Year-in-Review Email Generator
           </h2>
           <p className="text-sm text-gray-500 mt-0.5">
-            Shows up to 10 newest comments per student (max 1 self-nominated, max 2 peer-nominated). Click any comment to edit or swap it out.
+            Up to 10 comments per student (max 3 per teacher, 1 self-nominated, 2 peer-nominated). Hide, randomise, or drag to reorder — drafts save for send.
           </p>
         </div>
 
@@ -563,6 +655,7 @@ export const AdminFamilyRecapEmails: React.FC = () => {
                       </span>
                       <div className="text-[10px] text-gray-400 mt-0.5">
                         {row.notesCount} note{row.notesCount === 1 ? '' : 's'}
+                        {draftsByStudent[row.student.id] ? ' · Draft' : ''}
                       </div>
                     </div>
                   </button>
@@ -575,14 +668,20 @@ export const AdminFamilyRecapEmails: React.FC = () => {
         <div className="lg:col-span-8">
           {activeSummary ? (
             <FamilyRecapEmailCard
+              key={activeSummary.student.id}
               summary={activeSummary}
               includeStampCounts={includeStampCounts}
               excludedCount={activeExcludedIds.size}
+              hasDraft={Boolean(activeDraft)}
+              draftSaveStatus={draftSaveStatus}
+              draftSaveError={draftSaveError}
               sendingTest={sending && sendingMode === 'test'}
               onSendTest={() => void runBlast('test')}
               onSaveNote={handleSaveCommentNote}
               onExcludeComment={handleExcludeComment}
               onResetExcluded={handleResetExcludedForStudent}
+              onRandomiseComments={handleRandomiseComments}
+              onReorderComments={handleReorderComments}
             />
           ) : (
             <div className="p-12 text-center text-gray-500 bg-gray-50 rounded-xl border border-gray-200">

@@ -4,7 +4,10 @@
 
 
 ## Recently completed
-- [x] **Family Year-in-Review in-app send** — test-to-me and send-all on Family Emails via `onFamilyRecapBlastRequested` / Microsoft Graph, with `family_recap_sent` audit in Sent Emails
+- [x] **Values Badge threshold + Admin Badges tab** — Option B: 20 stamps + 6 settings per value; Admin **Badges** tab for earned / close / inventory (`utils/valueMasterBadges.ts`, `AdminValueBadges.tsx`)
+- [x] **Student 2026 wrap-up emails** — Admin **Student Emails** tab: you-voice wrap-up to `student.email`, 5 comments, login CTA, Year 10 growth close, drafts + `onStudentWrapupBlastRequested` / `student_wrapup_sent`
+- [x] **Family Emails drafts, teacher mix, Year 10 sign-off** — persist hide/randomise/drag-reorder in `family_recap_drafts`; max 3 comments per teacher with no three-in-a-row; Year 10 LIGHT growth-this-year closing
+- [x] **Family Year-in-Review in-app send** — test-to-me and send-all on Family Emails via `onFamilyRecapBlastRequested` / Microsoft Graph, with `family_recap_sent` audit in Sent Emails; school-send checklist in `docs/technical.md`
 - [x] **Vercel Web Analytics** — `@vercel/analytics` on login + authenticated routes; hash-router pageviews; student ids redacted as `/student/:id`
 - [x] **Required sub-value on teacher stamp awards** — Award Stamps cannot be submitted without a sub-value; `addSignature` rejects empty tags (fixes silent Firestore `undefined` write failures); Edit stamp modal also requires a sub-value
 - [x] **Styled Unseen Stamps Re-Engagement Email & Admin Blast** — app-styled HTML template with teaser teacher comments (`utils/unseenStampsEmailTemplate.ts`, `functions/src/unseenStampsEmail.ts`), `onUnseenEmailBlastRequested` Cloud Function, `UnseenStampsCampaignCard.tsx` preview & send UI, and school-wide blast sent to 15 eligible students

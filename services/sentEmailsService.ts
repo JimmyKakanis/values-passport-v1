@@ -13,6 +13,7 @@ import {
   UNSEEN_STAMPS_EMAIL_THRESHOLD,
 } from '../utils/unseenStampsEmailTemplate';
 import { FAMILY_RECAP_YEAR } from '../utils/familyRecapEmail';
+import { STUDENT_WRAPUP_YEAR } from '../utils/studentWrapupEmail';
 import type {
   CustomReward,
   EligibleUnseenRecipient,
@@ -25,6 +26,8 @@ import type {
   SentEmailsAdminOverview,
   Signature,
   Student,
+  StudentWrapupBlastRequest,
+  StudentWrapupBlastRunSummary,
   Teacher,
   UnseenBlastRunSummary,
 } from '../types';
@@ -144,6 +147,7 @@ export async function fetchSentEmailsAdminOverview(): Promise<SentEmailsAdminOve
     queueSnap,
     prefsSnap,
     familyRecapSentSnap,
+    studentWrapupSentSnap,
   ] = await Promise.all([
     safeGetCollection('achievement_email_sent'),
     safeGetCollection('unseen_stamps_email_sent'),
@@ -151,6 +155,7 @@ export async function fetchSentEmailsAdminOverview(): Promise<SentEmailsAdminOve
     safeGetCollection('achievement_email_queue'),
     safeGetCollection('email_preferences'),
     safeGetCollection('family_recap_sent'),
+    safeGetCollection('student_wrapup_sent'),
   ]);
 
   const unseenSentDocIds = new Set<string>();
@@ -441,6 +446,47 @@ export async function fetchSentEmailsAdminOverview(): Promise<SentEmailsAdminOve
     });
   });
 
+  studentWrapupSentSnap?.docs.forEach((docSnap) => {
+    const data = docSnap.data() as Record<string, unknown>;
+    const studentId = typeof data.studentId === 'string' ? data.studentId : '';
+    const student = studentById.get(studentId);
+    const studentName =
+      (typeof data.studentName === 'string' && data.studentName.trim()) ||
+      student?.name ||
+      'Student';
+    const isTest = data.isTest === true || data.kind === 'student_wrapup_test';
+    const recipientEmail =
+      (typeof data.toEmail === 'string' && data.toEmail.trim()) ||
+      (typeof data.studentEmail === 'string' && data.studentEmail.trim()) ||
+      student?.email ||
+      'Student email';
+    const subject =
+      (typeof data.subject === 'string' && data.subject.trim()) ||
+      `${studentName}’s 2026 Values Passport wrap-up`;
+    const htmlPreview =
+      (typeof data.htmlBody === 'string' && data.htmlBody.trim()) ||
+      `<p>Hi ${escapeHtml(studentName)},</p><p>Your 2026 Values Passport wrap-up.</p>`;
+
+    sentEmails.push({
+      id: `student_wrapup_${docSnap.id}`,
+      kind: 'STUDENT_WRAPUP',
+      sentAt: toUnixMs(data.sentAt),
+      recipientEmail,
+      recipientName: studentName,
+      recipientRoleLabel: student?.grade ? `Student (${student.grade})` : 'Student',
+      studentId: studentId || undefined,
+      studentName,
+      studentGrade: student?.grade || (typeof data.studentGrade === 'string' ? data.studentGrade : undefined),
+      subject,
+      summary: isTest
+        ? `TEST student wrap-up for ${studentName}`
+        : `2026 student wrap-up for ${studentName}`,
+      htmlPreview,
+      isSchoolBlast: !isTest,
+      periodId: STUDENT_WRAPUP_YEAR,
+    });
+  });
+
   sentEmails.sort((a, b) => b.sentAt - a.sentAt);
 
   // Compute eligible 5+ unseen stamps students
@@ -634,6 +680,7 @@ export async function triggerFamilyRecapBlast(
       prioritizeIndividualNotes: request.prioritizeIndividualNotes,
       replyToEmail: request.replyToEmail,
       excludedCommentIdsByStudent: request.excludedCommentIdsByStudent,
+      orderedCommentIdsByStudent: request.orderedCommentIdsByStudent || {},
       requestedByEmail: request.requestedByEmail || '',
       requestedAt: Date.now(),
     });
@@ -669,6 +716,93 @@ export async function triggerFamilyRecapBlast(
             resolve({
               ok: false,
               error: data.error || 'Family recap Cloud Function reported an error.',
+            });
+          }
+        },
+        (err) => {
+          clearTimeout(timeout);
+          unsub();
+          resolve({ ok: false, error: err.message });
+        }
+      );
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: msg };
+  }
+}
+
+export function studentWrapupSentDocId(studentId: string): string {
+  return `${studentId}_${STUDENT_WRAPUP_YEAR}`.replace(/[/.#$\[\]]/g, '_');
+}
+
+export async function fetchStudentWrapupSentStudentIds(): Promise<Set<string>> {
+  const ids = new Set<string>();
+  try {
+    const snap = await getDocs(collection(db, 'student_wrapup_sent'));
+    snap.docs.forEach((docSnap) => {
+      const data = docSnap.data() as { isTest?: boolean; kind?: string; studentId?: string };
+      if (data.isTest === true || data.kind === 'student_wrapup_test') return;
+      if (typeof data.studentId === 'string' && data.studentId) {
+        ids.add(data.studentId);
+      }
+    });
+  } catch (err) {
+    console.warn('Could not read student_wrapup_sent:', err);
+  }
+  return ids;
+}
+
+export async function triggerStudentWrapupBlast(
+  request: StudentWrapupBlastRequest
+): Promise<{ ok: true; result: StudentWrapupBlastRunSummary } | { ok: false; error: string }> {
+  try {
+    const reqRef = await addDoc(collection(db, 'student_wrapup_blast_requests'), {
+      status: 'PENDING',
+      mode: request.mode,
+      studentId: request.studentId || '',
+      overrideToEmail: request.overrideToEmail || '',
+      templateMode: request.templateMode,
+      includeStampCounts: request.includeStampCounts,
+      prioritizeIndividualNotes: request.prioritizeIndividualNotes,
+      replyToEmail: request.replyToEmail,
+      excludedCommentIdsByStudent: request.excludedCommentIdsByStudent,
+      orderedCommentIdsByStudent: request.orderedCommentIdsByStudent || {},
+      requestedByEmail: request.requestedByEmail || '',
+      requestedAt: Date.now(),
+    });
+
+    return await new Promise((resolve) => {
+      const timeout = setTimeout(() => {
+        unsub();
+        resolve({
+          ok: false,
+          error:
+            'Timed out waiting for Cloud Function response. Check Sent Emails in a moment — the send may still finish.',
+        });
+      }, 300_000);
+
+      const unsub = onSnapshot(
+        reqRef,
+        (snap) => {
+          const data = snap.data() as
+            | {
+                status?: string;
+                result?: StudentWrapupBlastRunSummary;
+                error?: string;
+              }
+            | undefined;
+          if (!data) return;
+          if (data.status === 'COMPLETED' && data.result) {
+            clearTimeout(timeout);
+            unsub();
+            resolve({ ok: true, result: data.result });
+          } else if (data.status === 'FAILED') {
+            clearTimeout(timeout);
+            unsub();
+            resolve({
+              ok: false,
+              error: data.error || 'Student wrap-up Cloud Function reported an error.',
             });
           }
         },

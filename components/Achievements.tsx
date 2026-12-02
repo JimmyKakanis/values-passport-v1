@@ -142,7 +142,10 @@ export const Achievements: React.FC<Props> = ({ studentId, isTeacherView = false
             <div className="mt-3">
               <div className="flex justify-between text-xs mb-1 font-medium text-gray-500">
                 <span>Progress</span>
-                <span>{Math.round(percent)}%</span>
+                <span>
+                  {item.currentProgress}/{item.maxProgress}
+                  {item.maxProgress > 0 ? ` (${Math.round(percent)}%)` : ''}
+                </span>
               </div>
               <div className="w-full bg-gray-200 rounded-full h-1.5">
                 <div 

@@ -16,6 +16,11 @@ import { buildAvatarUrlFromConfig } from './avatarUrl';
 import { resolveNominationReviewers, nominationVisibleToTeacher } from './nominationRouting';
 import { startOfWeek, startOfDay, addWeeks, addDays } from 'date-fns';
 import { MOCK_STUDENTS, SUBJECTS, ACHIEVEMENTS, CORE_VALUES, TEACHERS, LEADERBOARD_HIDDEN_STUDENT_EMAILS } from '../constants';
+import {
+  VALUE_MASTER_STAMP_THRESHOLD,
+  coreValueFromMasterAchievementId,
+  getValueMasterProgress,
+} from '../utils/valueMasterBadges';
 import { auth, db } from '../firebaseConfig';
 import { FirebaseError } from 'firebase/app';
 import { 
@@ -1929,38 +1934,17 @@ export const calculateStudentAchievements = (
       case 'CUSTOM':
         // Custom logic for specific achievements
         if (ach.id.startsWith('master-')) {
-          // Logic for VALUE MASTER: Get this value in EVERY subject
-          // Format: master-truth, master-love, etc.
-          // const valueName = ach.id.replace('master-', '').replace('-', ' ').replace(/\b\w/g, c => c.toUpperCase());
-          
-          // Map back to CoreValue enum (Handle slightly different casing if needed, but 'Truth' -> 'Truth' works)
-          // The IDs in constants are: master-truth, master-love, master-peace, master-right-conduct, master-non-violence
-          // The CoreValue enum values are: Truth, Love, Peace, Right Conduct, Non-Violence
-          
-          let targetValue: CoreValue | undefined;
-          
-          if (ach.id === 'master-truth') targetValue = CoreValue.TRUTH;
-          if (ach.id === 'master-love') targetValue = CoreValue.LOVE;
-          if (ach.id === 'master-peace') targetValue = CoreValue.PEACE;
-          if (ach.id === 'master-right-conduct') targetValue = CoreValue.RIGHT_CONDUCT;
-          if (ach.id === 'master-non-violence') targetValue = CoreValue.NON_VIOLENCE;
-
+          const targetValue = coreValueFromMasterAchievementId(ach.id);
           if (targetValue) {
-             maxProgress = SUBJECTS.length; // 18 subjects
-             // Get all unique subjects where this value was awarded
-             const subjectsWithValue = new Set(
-               sigs.filter(s => s.value === targetValue).map(s => s.subject)
-             );
-             currentProgress = subjectsWithValue.size;
-             isUnlocked = currentProgress >= maxProgress;
-             return {
-                ...ach,
-                currentProgress,
-                maxProgress,
-                isUnlocked,
-                unlockedAt: isUnlocked ? Date.now() : undefined,
-                isClaimed: claimedRewardIds.includes(ach.id)
-              };
+            const progress = getValueMasterProgress(sigs, targetValue);
+            return {
+              ...ach,
+              currentProgress: progress.stampCount,
+              maxProgress: VALUE_MASTER_STAMP_THRESHOLD,
+              isUnlocked: progress.isEarned,
+              unlockedAt: progress.isEarned ? Date.now() : undefined,
+              isClaimed: claimedRewardIds.includes(ach.id)
+            };
           }
         } else {
             switch (ach.id) {

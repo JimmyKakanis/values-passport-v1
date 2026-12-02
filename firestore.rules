@@ -340,5 +340,19 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow write: if false;
     }
+    match /family_recap_drafts/{id} {
+      allow read, create, update, delete: if isAuthenticated();
+    }
+    match /student_wrapup_blast_requests/{reqId} {
+      allow read, create: if isAuthenticated();
+      allow update, delete: if false;
+    }
+    match /student_wrapup_sent/{id} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+    match /student_wrapup_drafts/{id} {
+      allow read, create, update, delete: if isAuthenticated();
+    }
   }
 }
